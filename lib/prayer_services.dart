@@ -115,6 +115,28 @@ class PrayerService {
     return prayersList;
   }
 
+  /// The stored data of the mosque [uuid], or null when the app has none.
+  Future<DetailedMosque?> storedMosque(String uuid) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!prefs.containsKey(uuid)) return null;
+    try {
+      return await _getMosque(uuid);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// The time of prayer [prayerIndex] (0 = Fajr … 6 = Imsak) at [mosque] on
+  /// the day of [day], or null when the mosque has none.
+  DateTime? prayerTimeOn(DetailedMosque mosque, int prayerIndex, DateTime day) {
+    if (prayerIndex < 0 || prayerIndex >= prayerKeys.length) return null;
+    try {
+      return _getPrayerTime(mosque, prayerKeys[prayerIndex], time: day);
+    } catch (_) {
+      return null;
+    }
+  }
+
   bool _check(PrayerNotification obj) {
     if (obj.notificationSound == 'SILENT' && obj.notificationBeforeAthan == 0) {
       return false;

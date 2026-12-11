@@ -29,6 +29,10 @@ class IosScheduleHarness {
   /// Every call the scheduler made, in order.
   final List<Map<String, Object?>> events = [];
 
+  /// Makes the fake iOS refuse to schedule these ids, to prove one failure
+  /// can't take others down.
+  bool Function(int id)? failZonedSchedule;
+
   String systemVersion = '18.0';
   String alarmAuthorization = 'unsupported';
 
@@ -38,6 +42,7 @@ class IosScheduleHarness {
         IOSFlutterLocalNotificationsPlugin();
     PrayerService.debugIsIOSOverride = true;
     events.clear();
+    failZonedSchedule = null;
 
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -47,6 +52,10 @@ class IosScheduleHarness {
           events.add({'call': 'cancelAll'});
           return null;
         case 'zonedSchedule':
+          final id = (call.arguments as Map)['id'] as int;
+          if (failZonedSchedule?.call(id) ?? false) {
+            throw PlatformException(code: 'test', message: 'refused $id');
+          }
           events.add(_normaliseZonedSchedule(
               Map<String, Object?>.from(call.arguments as Map)));
           return null;
@@ -115,6 +124,11 @@ class IosScheduleHarness {
   /// Runs [body] with the clock fixed at [now].
   Future<void> run(DateTime now, Future<void> Function() body) =>
       withClock(Clock.fixed(now), body);
+
+  List<Map<String, Object?>> get scheduled => [
+        for (final e in events)
+          if (e['call'] == 'zonedSchedule') e
+      ];
 
   String toJson() => const JsonEncoder.withIndent('  ').convert(events);
 
