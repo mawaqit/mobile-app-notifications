@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:clock/clock.dart';
+import 'package:flutter/foundation.dart';
 import 'package:mawaqit_core_logger/mawaqit_core_logger.dart';
 import 'package:mawaqit_mobile_i18n/gen_l10n/app_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -26,6 +28,12 @@ class PrayerService {
   /// the stored data has no usable times.
   static const _maxDaysAhead = 366;
 
+  /// Lets tests run the iOS list rules on any host. Null in the app.
+  @visibleForTesting
+  static bool? debugIsIOSOverride;
+
+  static bool get _isIOS => debugIsIOSOverride ?? Platform.isIOS;
+
   Future<List<NotificationInfoModel>> getPrayers() async {
     List<NotificationInfoModel> prayersList = [];
     var scheduledCount = 0;
@@ -42,7 +50,7 @@ class PrayerService {
     }
 
     int i = -1;
-    while (prayersList.length < (Platform.isIOS ? 70 : 10) &&
+    while (prayersList.length < (_isIOS ? 70 : 10) &&
         i < _maxDaysAhead) {
       i++;
       for (var key in prayerKeys) {
@@ -58,7 +66,7 @@ class PrayerService {
           final mosque = await _getMosque(obj.mosqueUuid ?? '');
 
           var time = _getPrayerTime(mosque, key,
-              time: DateTime.now().add(Duration(days: i)));
+              time: clock.now().add(Duration(days: i)));
           var notificationData = await _getPrayerDataByIndex(mosque, index);
           var prayerName = await _getPrayerName(index);
 
@@ -95,7 +103,7 @@ class PrayerService {
       }
     }
     prayersList.removeWhere((element) {
-      return element.time!.isBefore(DateTime.now());
+      return element.time!.isBefore(clock.now());
     });
     prayersList.sort(
       (a, b) => a.time!.millisecondsSinceEpoch
@@ -103,7 +111,7 @@ class PrayerService {
           .compareTo(b.time!.millisecondsSinceEpoch.toString()),
     );
     // The day limit above can leave fewer prayers than this.
-    prayersList = prayersList.take(Platform.isIOS ? 63 : 5).toList();
+    prayersList = prayersList.take(_isIOS ? 63 : 5).toList();
     return prayersList;
   }
 
@@ -151,7 +159,7 @@ class PrayerService {
 
   DateTime? _getPrayerTime(DetailedMosque mosque, String key,
       {DateTime? time}) {
-    var now = time ?? DateTime.now();
+    var now = time ?? clock.now();
 
     var calendar = mosque.calendar;
 
