@@ -15,6 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest_all.dart' as tzl;
 import 'package:timezone/timezone.dart' as tz;
 
+import 'azkar_reminders.dart';
 import 'coalescing_runner.dart';
 import 'full_adhan_ios_channel.dart';
 import 'notification_plugin.dart';
@@ -117,6 +118,20 @@ class IosSchedulePlan {
       {this.error, this.stackTrace});
 
   static const empty = IosSchedulePlan([], []);
+
+  /// The last prayer notification of the plan, AlarmKit included.
+  DateTime? get lastPrayerTime {
+    DateTime? last;
+    for (final n in notifications) {
+      if (last == null || n.time.isAfter(last)) last = n.time;
+    }
+    for (final p in fullAdhanPayloads) {
+      final at =
+          DateTime.fromMillisecondsSinceEpoch(p['fireDateMillis'] as int);
+      if (last == null || at.isAfter(last)) last = at;
+    }
+    return last;
+  }
 }
 
 final _iosPass = CoalescingRunner();
@@ -127,11 +142,22 @@ final _iosPass = CoalescingRunner();
 Future<void> scheduleIOS() => _iosPass.run(_scheduleIOSOnce);
 
 Future<void> _scheduleIOSOnce() async {
+  var plan = IosSchedulePlan.empty;
+  var azkar = const <AzkarReminderSlot>[];
   try {
     // Clear all scheduled notifications (UN path + native AlarmKit path)
     await flutterLocalNotificationsPlugin.cancelAll();
     await FullAdhanIOSChannel.cancelAll();
     Log.i('Cleared previous Notifications');
+
+    // Azkar reminders are read first only to size the prayer budget; they
+    // are scheduled after prayer. With none on, prayer keeps today's cap.
+    try {
+      azkar = await loadAzkarReminderSlots();
+    } catch (e, s) {
+      Log.e('Could not read Azkar reminders; prayer only',
+          error: e, stackTrace: s);
+    }
 
     var prayersList = await PrayerService().getPrayers();
 
@@ -142,51 +168,76 @@ Future<void> _scheduleIOSOnce() async {
     final bool fullAdhanSupported = canScheduleFullAdhan(alarmAuthorization);
     Log.i('Full adhan alarm authorization: ${alarmAuthorization.name}');
 
-    if (prayersList.isEmpty) {
-      return; // Exit early if there are no prayers
-    }
-
-    final plan = await planIosPrayerSchedule(
-      prayersList,
-      fullAdhanSupported: fullAdhanSupported,
-    );
-
-    for (final notification in plan.notifications) {
-      await iosNotificationSchedular(
-        notification.id,
-        notification.time,
-        notification.title,
-        notification.body,
-        notification.soundId,
+    if (prayersList.isNotEmpty) {
+      plan = await planIosPrayerSchedule(
+        prayersList,
+        fullAdhanSupported: fullAdhanSupported,
+        cap: iosPrayerCapFor(azkar.length),
+        strict: azkar.isNotEmpty,
       );
-    }
 
-    if (plan.error case final error?) {
-      Log.e('Error in scheduleIOS: $error',
-          error: error, stackTrace: plan.stackTrace);
-    } else if (plan.fullAdhanPayloads.isNotEmpty) {
-      // Hand off full-adhan prayers to the native AlarmKit-based scheduler.
-      // Done after the UN notifications so a single channel call carries all
-      // prayers.
-      await FullAdhanIOSChannel.schedule(plan.fullAdhanPayloads);
-      Log.i('Full adhan handoff: ${plan.fullAdhanPayloads.length} prayer(s)');
+      for (final notification in plan.notifications) {
+        await iosNotificationSchedular(
+          notification.id,
+          notification.time,
+          notification.title,
+          notification.body,
+          notification.soundId,
+        );
+      }
+
+      if (plan.error case final error?) {
+        Log.e('Error in scheduleIOS: $error',
+            error: error, stackTrace: plan.stackTrace);
+      } else if (plan.fullAdhanPayloads.isNotEmpty) {
+        // Hand off full-adhan prayers to the native AlarmKit-based scheduler.
+        // Done after the UN notifications so a single channel call carries
+        // all prayers.
+        await FullAdhanIOSChannel.schedule(plan.fullAdhanPayloads);
+        Log.i('Full adhan handoff: ${plan.fullAdhanPayloads.length} prayer(s)');
+      }
     }
   } catch (e, s) {
     Log.e('Error in scheduleIOS: $e', error: e, stackTrace: s);
   }
-  final pending =
-      await flutterLocalNotificationsPlugin.pendingNotificationRequests();
-  Log.i('iOS pending notifications count: ${pending.length}');
+
+  // Azkar after prayer, each step on its own, so nothing here can stop or
+  // undo a prayer notification.
+  if (azkar.isNotEmpty) {
+    await scheduleAzkarReminderSlots(azkar);
+    final last = plan.lastPrayerTime;
+    final warningAt =
+        last == null ? null : runOutWarningTime(last, clock.now());
+    if (warningAt != null) await scheduleRunOutWarning(warningAt);
+  }
+
+  try {
+    final pending =
+        await flutterLocalNotificationsPlugin.pendingNotificationRequests();
+    Log.i('iOS pending notifications count: ${pending.length} '
+        '(prayer ${plan.notifications.length}, azkar ${azkar.length})');
+  } catch (e, s) {
+    Log.e('Could not read pending notifications', error: e, stackTrace: s);
+  }
 }
+
+/// The prayer budget for a pass with [azkarSlots] Azkar reminders: today's
+/// cap when there are none, otherwise what is left of the cap after the
+/// reminders and the run-out warning (1 slot always stays free for CarPlay).
+int iosPrayerCapFor(int azkarSlots) => azkarSlots == 0
+    ? kIosPrayerNotificationCap
+    : kIosPrayerNotificationCap - azkarSlots - 1;
 
 /// Works out the iOS prayer notifications for [prayersList] without touching
 /// iOS: titles, sounds, ids and times, at most [cap] normal notifications
-/// (one more when the last prayer adds a pre-adhan and an adhan). Full-adhan
+/// (one more when the last prayer adds a pre-adhan and an adhan, unless
+/// [strict], which never goes past [cap]). Full-adhan
 /// prayers go to [IosSchedulePlan.fullAdhanPayloads] and don't count.
 Future<IosSchedulePlan> planIosPrayerSchedule(
   List<NotificationInfoModel> prayersList, {
   required bool fullAdhanSupported,
   int cap = kIosPrayerNotificationCap,
+  bool strict = false,
 }) async {
   if (prayersList.isEmpty) return IosSchedulePlan.empty;
 
@@ -199,6 +250,10 @@ Future<IosSchedulePlan> planIosPrayerSchedule(
 
   try {
     while (i < prayersList.length && j < cap) {
+      final notificationsBefore = notifications.length;
+      final payloadsBefore = fullAdhanPayloads.length;
+      final jBefore = j;
+
       var prayer = prayersList[i];
       int index = await PrayersName().getPrayerIndex(prayer.prayerName ?? '');
 
@@ -330,6 +385,15 @@ Future<IosSchedulePlan> planIosPrayerSchedule(
               'Notification planned for ${prayer.prayerName} at: $notificationTime with Id: ${prayer.alarmId}');
           j++;
         }
+      }
+
+      // In strict mode a prayer whose pre-adhan and adhan don't both fit is
+      // left out, so the total never passes the cap.
+      if (strict && j > cap) {
+        notifications.removeRange(notificationsBefore, notifications.length);
+        fullAdhanPayloads.removeRange(payloadsBefore, fullAdhanPayloads.length);
+        j = jBefore;
+        break;
       }
 
       // Move to the next prayer
