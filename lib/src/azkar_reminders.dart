@@ -207,7 +207,7 @@ Future<void> scheduleAzkarReminderSlots(
       await flutterLocalNotificationsPlugin.zonedSchedule(
         slot.id,
         strings.title(slot.preset),
-        strings.body,
+        strings.body(slot.preset),
         firstOccurrence(slot, location, clock.now()),
         details,
         androidScheduleMode: androidScheduleMode,
