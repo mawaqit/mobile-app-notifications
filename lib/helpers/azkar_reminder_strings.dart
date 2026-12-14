@@ -1,46 +1,39 @@
-import '../models/azkar/azkar_reminder_settings.dart';
+import 'package:mawaqit_mobile_i18n/gen_l10n/app_localizations.dart';
 
-/// Texts of Azkar reminder notifications.
-///
-/// TEMPORARY: these texts are English only. Every one of them must move to a
-/// Crowdin key (mawaqit-mobile-i18n) before the app ships the feature; once
-/// the keys exist, [load] reads them through `LocalizationHelper` again.
+import '../models/azkar/azkar_reminder_settings.dart';
+import 'localization_helper.dart';
+
+/// Texts of Azkar reminder notifications, in the app's language.
 class AzkarReminderStrings {
-  const AzkarReminderStrings();
+  const AzkarReminderStrings(this._l10n);
+
+  final AppLocalizations _l10n;
 
   static Future<AzkarReminderStrings> load() async =>
-      const AzkarReminderStrings();
+      AzkarReminderStrings(await LocalizationHelper.getLocalization());
 
-  // Crowdin keys: azkar_reminder_<preset>_title.
   String title(AzkarReminderPreset preset) => switch (preset) {
-        AzkarReminderPreset.morning => 'Morning azkar',
-        AzkarReminderPreset.evening => 'Evening azkar',
-        AzkarReminderPreset.beforeSleep => 'Azkar before sleep',
-        AzkarReminderPreset.fridaySalawat => 'Salawat on the Prophet ﷺ',
-      };
-
-  // Crowdin keys: azkar_reminder_<preset>_body.
-  String body(AzkarReminderPreset preset) => switch (preset) {
-        AzkarReminderPreset.morning =>
-          'Start your day with the remembrance of Allah.',
-        AzkarReminderPreset.evening =>
-          'End your day with the remembrance of Allah.',
+        AzkarReminderPreset.morning => _l10n.azkar_reminder_morning_title,
+        AzkarReminderPreset.evening => _l10n.azkar_reminder_evening_title,
         AzkarReminderPreset.beforeSleep =>
-          'Take a few minutes of remembrance before you rest.',
-        AzkarReminderPreset.fridaySalawat =>
-          "It's Friday. Send blessings upon the Prophet ﷺ.",
+          _l10n.azkar_reminder_before_sleep_title,
+        AzkarReminderPreset.fridaySalawat => _l10n.azkar_reminder_salawat_title,
       };
 
-  // Crowdin key: azkar_reminders_channel_name.
-  String get channelName => 'Azkar reminders';
+  String body(AzkarReminderPreset preset) => switch (preset) {
+        AzkarReminderPreset.morning => _l10n.azkar_reminder_morning_body,
+        AzkarReminderPreset.evening => _l10n.azkar_reminder_evening_body,
+        AzkarReminderPreset.beforeSleep =>
+          _l10n.azkar_reminder_before_sleep_body,
+        AzkarReminderPreset.fridaySalawat => _l10n.azkar_reminder_salawat_body,
+      };
 
-  // Crowdin key: azkar_reminders_channel_description.
-  String get channelDescription =>
-      'Daily and Friday reminders to read your azkar';
+  /// Android notification channel name; same text as the app's main switch.
+  String get channelName => _l10n.azkar_reminders;
 
-  // Crowdin key: prayer_notifications_run_out_title.
-  String get runOutWarningTitle => 'Prayer notifications end tomorrow';
+  String get channelDescription => _l10n.azkar_reminders_channel_description;
 
-  // Crowdin key: prayer_notifications_run_out_body.
-  String get runOutWarningBody => 'Open MAWAQIT to schedule your next prayers.';
+  String get runOutWarningTitle => _l10n.prayer_notifications_run_out_title;
+
+  String get runOutWarningBody => _l10n.prayer_notifications_run_out_body;
 }
