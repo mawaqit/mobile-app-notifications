@@ -7,9 +7,9 @@ class PrayerTimeFormat {
   String formatHour(String? time) {
     if (time == null) return '';
     var d = time.split(':');
-    int modulo = 12;
-    if (d[0] == '12') modulo = 13;
-    String h = (int.parse(d[0]) % modulo).toString();
+    int hour = int.parse(d[0]) % 12;
+    if (hour == 0) hour = 12;
+    String h = hour.toString();
     String m = int.parse(d[1]).toString().padLeft(2, '0');
     return '$h:$m';
   }
