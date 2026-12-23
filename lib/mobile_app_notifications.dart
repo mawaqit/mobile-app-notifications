@@ -6,17 +6,23 @@ import 'package:android_alarm_manager_plus/android_alarm_manager_plus.dart';
 import 'package:mawaqit_core_logger/mawaqit_core_logger.dart';
 
 import 'models/alarm_authorization_state.dart';
+import 'models/azkar/azkar_reminder_settings.dart';
 import 'models/prayers/prayer_name.dart';
 import 'models/prayers/prayer_notification.dart';
 import 'models/prayers/prayer_time_format.dart';
 import 'src/adhan_player_channel.dart';
 import 'src/android_scheduler.dart' as android;
+import 'src/azkar_reminders.dart' as azkar;
 import 'src/ios_scheduler.dart' as ios;
 import 'src/notification_plugin.dart' as plugin;
 import 'src/pre_notification.dart';
 import 'src/old_notification.dart';
 
 export 'models/alarm_authorization_state.dart';
+export 'models/azkar/azkar_reminder_settings.dart';
+export 'src/azkar_reminders.dart'
+    show AzkarReminderSlot, azkarSetIdFromPayload, kRunOutWarningPayload;
+export 'src/notification_plugin.dart' show NotificationTapCallback;
 
 /// Public entry point for scheduling and managing prayer-time notifications.
 /// Implementation lives in [src] — this class is a thin delegating facade.
@@ -46,6 +52,36 @@ class ScheduleAdhan {
       Platform.isIOS
           ? ios.requestAlarmAuthorization()
           : Future.value(AlarmAuthorizationState.unsupported);
+
+  /// Applies the saved Azkar reminders ([AzkarReminderSettings]). On iOS it
+  /// runs the whole pass, as prayer and Azkar share the 64 slots; on Android
+  /// only the reminders change.
+  Future<void> scheduleAzkarReminders() async {
+    if (Platform.isAndroid) {
+      await azkar.scheduleAzkarRemindersAndroid();
+    } else if (Platform.isIOS) {
+      await ios.scheduleIOS();
+    }
+  }
+
+  /// The times each preset would ring at now, for the settings page.
+  Future<Map<AzkarReminderPreset, azkar.AzkarReminderSlot>>
+      previewAzkarReminders(AzkarReminderSettings settings) =>
+          azkar.previewAzkarReminderSlots(settings);
+
+  /// Android: false when exact alarms are not allowed, so reminders may come
+  /// a few minutes late. Always true on iOS.
+  Future<bool> canScheduleExactAzkarReminders() async =>
+      !Platform.isAndroid || await azkar.canScheduleExactAzkarReminders();
+
+  /// Listens for notification taps (call once from the app's main isolate).
+  /// Asks for no permission.
+  Future<void> setNotificationTapHandler(plugin.NotificationTapCallback onTap) =>
+      plugin.setNotificationTapHandler(onTap);
+
+  /// The payload of the notification whose tap launched the app, if any.
+  Future<String?> launchNotificationPayload() =>
+      plugin.launchNotificationPayload();
 
   Future<void> schedule() async {
     if (Platform.isAndroid) {

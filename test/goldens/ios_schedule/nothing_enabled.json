@@ -1,0 +1,8 @@
+[
+  {
+    "call": "cancelAll"
+  },
+  {
+    "call": "cancelAllFullAdhan"
+  }
+]
